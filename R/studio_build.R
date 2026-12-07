@@ -133,10 +133,17 @@ credit_text <- function(cr) {
   if (!nzchar(a)) return("")
   if (is_license(a) || !nzchar(y)) a else sprintf("%s (%s)", a, y)
 }
+# parts that can be removed in the studio (settings.parts); missing = present
+has_part <- function(story, k) !isFALSE(story$settings$parts[[k]])
+story_title <- function(story, lang, orig) {
+  t <- if (has_part(story, "cover")) tx(story$cover$title, lang, orig) else ""
+  if (!nzchar(t) && length(story$chapters)) t <- tx(story$chapters[[1]]$title, lang, orig)
+  t
+}
 strip_tags <- function(h) trimws(gsub("\\s+", " ", gsub("<[^>]+>", " ", h %||% "")))
 all_images <- function(story) {
   out <- list()
-  if (nzchar(story$cover$image %||% "")) out[[length(out) + 1]] <- list(id = "cover", kind = "cover", item = story$cover)
+  if (nzchar(story$cover$image %||% "") && has_part(story, "cover")) out[[length(out) + 1]] <- list(id = "cover", kind = "cover", item = story$cover)
   for (ch in story$chapters) for (b in ch$blocks) {
     if (b$type %in% c("image", "video")) out[[length(out) + 1]] <- list(id = b$id, kind = b$type, item = b, orig = b$origLang)
     if (b$type == "tour") for (s in b$slides) for (im in s$images)
@@ -445,28 +452,34 @@ page_tags <- function(story, lang, orig) {
   cv <- story$cover
   nav <- vapply(story$chapters, function(ch) tx(ch$nav, lang, orig), "")
   names(nav) <- vapply(story$chapters, function(ch) ch$id, "")
-  nav <- c(nav, quellen = term(lang, "refs"))
   sections <- lapply(story$chapters, function(ch) {
     tags$div(id = ch$id, class = "section level2",
       tags$h2(ptext(ch$title, lang, orig)),
       lapply(ch$blocks, function(b) block_tag(b, ch, story, lang, orig, ctx)))
   })
-  rows <- nachweis_rows(story, lang, orig)
-  table_rows <- ctx$table_rows
+  P <- function(k) has_part(story, k)
+  rows <- if (P("bildnachweise")) nachweis_rows(story, lang, orig) else list()
+  table_rows <- if (P("tabellennachweise")) ctx$table_rows else list()
+  end_label <- if (P("quellen")) term(lang, "refs") else if (length(rows)) term(lang, "images") else
+    if (length(table_rows)) term(lang, "tables") else NULL
+  if (!is.null(end_label)) nav <- c(nav, quellen = end_label)
   refs_ph <- "[[REFERENCES]]"
+  # without Quellen the first credits heading moves up to h2
+  h_img <- if (P("quellen")) tags$h3 else tags$h2
+  h_tab <- if (P("quellen") || length(rows)) tags$h3 else tags$h2
   tagList(
     tags$header(class = "sm-header", brand, lang_nav),
-    sm_cover(title = ptext(cv$title, lang, orig), summary = if (nzchar(tx(cv$subtitle, lang, orig))) ptext(cv$subtitle, lang, orig),
+    if (P("cover")) sm_cover(title = ptext(cv$title, lang, orig), summary = if (nzchar(tx(cv$subtitle, lang, orig))) ptext(cv$subtitle, lang, orig),
              byline = cv$byline %||% NULL, image = rel(cv$image) %||% "../assets/cover.svg", image_alt = tx(cv$alt, lang, orig),
              credit = if (nzchar(tx(cv$creditLabel, lang, orig))) tx(cv$creditLabel, lang, orig)),
-    sm_nav(nav),
+    if (length(nav)) sm_nav(nav),
     tags$div(class = "main-container", sections,
-      tags$div(id = "quellen", class = "section level2",
-        tags$h2(term(lang, "refs")),
-        HTML(if (!is.null(.sb$refs_html)) .sb$refs_html else refs_ph),
-        if (length(rows)) tagList(tags$h3(term(lang, "images")),
+      if (P("quellen") || length(rows) || length(table_rows)) tags$div(id = "quellen", class = "section level2",
+        if (P("quellen")) tagList(tags$h2(term(lang, "refs")),
+          HTML(if (!is.null(.sb$refs_html)) .sb$refs_html else refs_ph)),
+        if (length(rows)) tagList(h_img(term(lang, "images")),
           sm_credits(lapply(rows, function(r) sm_credit(esc(r$label), esc(r$credit))))),
-        if (length(table_rows)) tagList(tags$h3(term(lang, "tables")),
+        if (length(table_rows)) tagList(h_tab(term(lang, "tables")),
           sm_credits(lapply(table_rows, function(t) sm_credit(esc(sprintf("%s %d: %s", term(lang, "table"), t$n, t$title)),
             src_line(t$sources, lang, term(lang, "data")) %||% "")))))),
     if (nzchar(tx(s$footer, lang, orig))) sm_footer(esc(tx(s$footer, lang, orig)))
@@ -476,7 +489,7 @@ page_tags <- function(story, lang, orig) {
 head_tags <- function(story, lang, orig) {
   tags$head(
     tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
-    tags$title(tx(story$cover$title, lang, orig)),
+    tags$title(story_title(story, lang, orig)),
     tags$meta(name = "description", content = tx(story$cover$subtitle, lang, orig)),
     lapply(story$settings$languages, function(l) tags$link(rel = "alternate", hreflang = l$code, href = paste0("../", l$path, "/"))),
     tags$link(rel = "preconnect", href = "https://fonts.googleapis.com"),
@@ -551,7 +564,7 @@ studio_build <- function(story_file = "content/story.json", bib_file = "content/
   default <- if (!is.na(fixed)) fixed else paths[1]
   map_js <- paste(sprintf('"%s":"%s"', codes, paths), collapse = ",")
   writeLines(c("<!doctype html>", '<html><head><meta charset="utf-8">',
-    sprintf("<title>%s</title>", esc(tx(story$cover$title, orig, orig))),
+    sprintf("<title>%s</title>", esc(story_title(story, orig, orig))),
     sprintf('<meta http-equiv="refresh" content="2; url=%s/">', default),
     sprintf('<link rel="canonical" href="%s/">', default),
     "<script>(function(){var m={", map_js, "};",
