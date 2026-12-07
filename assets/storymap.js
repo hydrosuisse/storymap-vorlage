@@ -363,6 +363,100 @@
     });
   }
 
+  /* ---------- searchable bibliography (block "Bibliografie") ------------- */
+  // Filters as you type: every word must occur (accents and case ignored);
+  // matches are highlighted; "show more" pages through long lists.
+  var FOLD = { a: "aàáâãäåā", c: "cçč", e: "eèéêëē", i: "iìíîïī", n: "nñ", o: "oòóôõöø", u: "uùúûüū", y: "yýÿ", s: "sšß", z: "zž" };
+  function norm(s) {
+    return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  function wordRe(words) {
+    var parts = words.map(function (w) {
+      return w.split("").map(function (ch) {
+        var f = FOLD[ch];
+        return f ? "[" + f + "]" : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }).join("");
+    });
+    return new RegExp("(" + parts.join("|") + ")", "gi");
+  }
+  function highlight(el, re) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while ((n = walker.nextNode())) if (!n.parentNode.closest("a")) nodes.push(n);
+    nodes.forEach(function (t) {
+      re.lastIndex = 0;
+      if (!re.test(t.nodeValue)) return;
+      var span = document.createElement("span");
+      span.innerHTML = t.nodeValue.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(re, "<mark>$1</mark>");
+      while (span.firstChild) t.parentNode.insertBefore(span.firstChild, t);
+      t.parentNode.removeChild(t);
+    });
+  }
+  function initBibliographies() {
+    document.querySelectorAll(".sm-bib").forEach(function (box) {
+      var input = box.querySelector(".sm-bib-search input"), reset = box.querySelector(".sm-bib-reset");
+      var count = box.querySelector(".sm-bib-count"), none = box.querySelector(".sm-bib-none"), more = box.querySelector(".sm-bib-more");
+      var items = Array.prototype.slice.call(box.querySelectorAll(".sm-bib-item"));
+      var years = Array.prototype.slice.call(box.querySelectorAll(".sm-bib-year"));
+      var size = +box.dataset.pageSize || 25, limit = size, hits = items, timer = 0;
+      items.forEach(function (li) { li._html = li.innerHTML; });
+      var searchOnly = box.dataset.mode === "search", minLen = +box.dataset.min || 2;
+      function draw() {
+        var q = norm(input.value), words = q ? q.split(" ") : [];
+        if (searchOnly && q.replace(/ /g, "").length < minLen) {   // search bar only: list stays closed
+          items.forEach(function (li) { li.hidden = true; });
+          years.forEach(function (y) { y.hidden = true; });
+          count.textContent = ""; none.hidden = true; more.hidden = true; reset.hidden = !input.value;
+          box.classList.remove("is-open");
+          return;
+        }
+        box.classList.add("is-open");
+        hits = words.length ? items.filter(function (li) {
+          var s = li.dataset.s; return words.every(function (w) { return s.indexOf(w) >= 0; });
+        }) : items;
+        var re = words.length ? wordRe(words) : null, shown = {};
+        items.forEach(function (li) { li.hidden = true; });
+        hits.forEach(function (li, i) {
+          if (i >= limit) return;
+          li.hidden = false; shown[li.dataset.y] = true;
+          if (li._marked || re) { li.innerHTML = li._html; li._marked = false; }
+          if (re) {
+            li.querySelectorAll(".sm-ref, .sm-bib-abstract p").forEach(function (el) { highlight(el, re); });
+            var d = li.querySelector(".sm-bib-abstract");
+            if (d && d.querySelector("mark")) d.open = true;      // hit in the abstract: show it
+            li._marked = true;
+          }
+        });
+        years.forEach(function (y) { y.hidden = !shown[y.dataset.y]; });
+        count.textContent = words.length ? count.dataset.tplSome.replace("{n}", hits.length) : count.dataset.tplAll;
+        none.hidden = hits.length > 0;
+        more.hidden = hits.length <= limit;
+        reset.hidden = !input.value;
+      }
+      input.addEventListener("input", function () {
+        clearTimeout(timer); timer = setTimeout(function () { limit = size; draw(); }, 120);
+      });
+      input.addEventListener("keydown", function (e) { if (e.key === "Escape") { input.value = ""; limit = size; draw(); } });
+      reset.addEventListener("click", function () { input.value = ""; limit = size; draw(); input.focus(); });
+      more.addEventListener("click", function () {
+        var first = hits[limit]; limit += size; draw();
+        if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
+      });
+      box.addEventListener("click", function (e) {
+        var tag = e.target.closest && e.target.closest(".sm-bib-tag");
+        if (!tag) return;
+        input.value = tag.dataset.q; limit = size; draw();
+        input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+      // link from elsewhere to #<id>-<key>: make sure the entry is visible
+      function reveal() {
+        var t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+        if (t && box.contains(t) && t.hidden) { input.value = ""; limit = items.indexOf(t) + size; draw(); t.scrollIntoView(); }
+      }
+      window.addEventListener("hashchange", reveal);
+      draw(); reveal();
+    });
+  }
+
   function throttle(fn, ms) {
     var t = 0;
     return function () {
@@ -372,6 +466,6 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { initTypography(); initNav(); initSidecars(); initFrames(); initLightbox(); initVideos(); initLangSwitch(); initMaps(); });
-  } else { initTypography(); initNav(); initSidecars(); initFrames(); initLightbox(); initVideos(); initLangSwitch(); initMaps(); }
+    document.addEventListener("DOMContentLoaded", function () { initTypography(); initNav(); initSidecars(); initFrames(); initLightbox(); initVideos(); initLangSwitch(); initMaps(); initBibliographies(); });
+  } else { initTypography(); initNav(); initSidecars(); initFrames(); initLightbox(); initVideos(); initLangSwitch(); initMaps(); initBibliographies(); }
 })();

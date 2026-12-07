@@ -418,7 +418,8 @@ export function makeCiter(bibText, opts = {}) {
         parts.push(T.retrieved(fmtDate(ud, lang), link(f.url)));
       } else parts.push(link(f.url));
     }
-    if (f.addendum || f.note) parts.push(esc(f.addendum || f.note));
+    const note = f.addendum || stripShared(f.note);
+    if (note) parts.push(esc(note));
     return { key, lang, html: parts.join(" ").replace(/\s+/g, " ").trim(), sort: refSort(it) };
   }
 
@@ -473,4 +474,158 @@ export function textCitationsToMarkup(html) {
   return String(html)
     .replace(/\\cite([pt]?)\{([^}]+)\}/g, (_, f, k) => `<cite data-keys="${k.split(",").map((x) => x.trim()).join(",")}" data-form="${f === "t" ? "t" : "p"}"></cite>`)
     .replace(/\[((?:\s*@[\w:.\-]+\s*;?)+)\]/g, (_, inner) => `<cite data-keys="${inner.match(/@([\w:.\-]+)/g).map((x) => x.slice(1)).join(",")}" data-form="p"></cite>`);
+}
+
+// ================================================================ searchable bibliography
+// A block that lists a whole BibTeX/BibLaTeX library (e.g. a Zotero export) with a
+// search field that filters as you type. The same code renders it in the studio
+// preview and in the build (tools/bib-render.mjs), so both look alike.
+
+// Zotero web address or API address -> API address that returns BibLaTeX
+//   https://www.zotero.org/groups/12345/name/collections/ABCD1234
+//   https://api.zotero.org/groups/12345/collections/ABCD1234/items/top
+//   https://api.zotero.org/users/678/items
+export function zoteroApiUrl(input) {
+  const s = String(input || "").trim();
+  if (!s) return { error: "Noch keine Adresse." };
+  let u;
+  try { u = new URL(s); } catch (_) { return { error: "Keine gültige Adresse." }; }
+  let path;
+  if (/(^|\.)api\.zotero\.org$/.test(u.hostname)) {
+    path = u.pathname.replace(/\/+$/, "");
+    if (/\/(groups|users)\/\d+$/.test(path) || /\/collections\/[A-Z0-9]+$/.test(path)) path += "/items/top";
+    else if (/\/items$/.test(path)) path += "/top";          // no notes and attachments
+  } else if (/(^|\.)zotero\.org$/.test(u.hostname)) {
+    const m = /^\/groups\/(\d+)(?:\/[^/]+)?(?:\/collections\/([A-Z0-9]+))?/.exec(u.pathname);
+    if (!m) return { error: "Persönliche Bibliotheken bitte als API-Adresse angeben: https://api.zotero.org/users/<Benutzer-ID>/items/top (die ID steht unter zotero.org/settings/keys)." };
+    path = `/groups/${m[1]}` + (m[2] ? `/collections/${m[2]}` : "") + "/items/top";
+  } else if (/\.bib$/i.test(u.pathname)) {
+    return { url: s, plain: true };          // any .bib file on the web
+  } else return { error: "Keine Zotero-Adresse." };
+  const q = new URLSearchParams(u.search);
+  q.set("format", "biblatex"); q.set("limit", "100");
+  if (!q.has("sort")) q.set("sort", "date");
+  return { url: `https://api.zotero.org${path}?${q.toString()}` };
+}
+
+// fetch a Zotero library page by page (100 items per request); fetchFn = window.fetch or node fetch
+export async function fetchZoteroBib(input, { apiKey = "", fetchFn = fetch, max = 5000 } = {}) {
+  const z = zoteroApiUrl(input);
+  if (z.error) throw new Error(z.error);
+  const headers = z.plain ? {} : { "Zotero-API-Version": "3", ...(apiKey ? { "Zotero-API-Key": apiKey } : {}) };
+  let url = z.url, out = [], n = 0, total = null;
+  while (url && n < max) {
+    const r = await fetchFn(url, { headers });
+    if (!r.ok) throw new Error(r.status === 403 ? "Kein Zugriff (privat? API-Schlüssel nötig)" : `Fehler ${r.status}`);
+    const t = await r.text();
+    out.push(t);
+    if (z.plain) break;
+    total = total ?? (+(r.headers.get("Total-Results") || 0) || null);
+    n += 100;
+    const next = /<([^>]+)>;\s*rel="next"/.exec(r.headers.get("Link") || "");
+    if (next) url = next[1];
+    else if (!r.headers.get("Link") && parseBib(t).size >= 100 && (total == null || n < total)) {
+      const u = new URL(url); u.searchParams.set("start", String(n)); url = u.toString();   // header not readable (CORS)
+    } else url = null;
+  }
+  return { bib: out.join("\n"), total };
+}
+
+// The word "shared" in the note field (note / annote / annotation) releases an entry for
+// the block "Literatursuche". The marker itself is never printed in a reference.
+const SHARED_RE = /(^|[\s,;])shared(?=$|[\s,;.])/i;
+export const isShared = (e) => ["note", "annote", "annotation"].some((k) => SHARED_RE.test(e.fields[k] || ""));
+export function stripShared(note) {
+  return String(note || "").replace(/(^|[\s,;])shared(?=$|[\s,;.])/gi, "$1").replace(/^[\s,;.]+|[\s,;]+$/g, "").replace(/\s{2,}/g, " ");
+}
+
+export const normSearch = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/ß/g, "ss").replace(/<[^>]+>/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
+
+export function matchQuery(hay, q) {
+  const words = normSearch(q).split(" ").filter(Boolean);
+  return words.every((w) => hay.includes(w));
+}
+
+const splitList = (s) => String(s || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+
+// filtered + sorted entries with their APA reference and search text
+export function bibEntries(bibText, o = {}) {
+  const entries = typeof bibText === "string" ? parseBib(bibText) : bibText;
+  const f = o.filter || {};
+  const inc = splitList(f.keywords).map(normSearch), exc = splitList(f.excludeKeywords).map(normSearch);
+  const types = splitList(f.types).map((t) => t.toLowerCase());
+  const yf = +f.yearFrom || 0, yt = +f.yearTo || 0;
+  const keys = [];
+  for (const [k, e] of entries) {
+    const kw = splitList(e.fields.keywords).map(normSearch);
+    const y = +(parseDate(e.fields.date) || {}).y || +e.fields.year || 0;
+    if (inc.length && !inc.some((x) => kw.includes(x))) continue;
+    if (exc.length && exc.some((x) => kw.includes(x))) continue;
+    if (types.length && !types.includes(e.type)) continue;
+    if (f.sharedOnly && !isShared(e)) continue;
+    if (yf && (!y || y < yf)) continue;
+    if (yt && (!y || y > yt)) continue;
+    keys.push(k);
+  }
+  const c = makeCiter(entries, { defaultLang: o.defaultLang || "de", today: o.today || new Date() });
+  let refs = c.references(keys);                       // APA order, a/b suffixes within the list
+  const items = refs.map((r) => {
+    const e = entries.get(r.key), F = e.fields;
+    const year = +(parseDate(F.date) || {}).y || +F.year || 0;
+    const keywords = splitList(F.keywords);
+    const abstract = F.abstract || "";
+    const s = normSearch([r.html, F.title, F.subtitle, F.author, F.editor, F.journaltitle || F.journal, F.booktitle,
+      F.publisher, F.institution, year, keywords.join(" "), r.key, o.searchAbstract === false ? "" : abstract].join(" ")
+      .replace(/https?:\/\/\S+/g, " "));
+    return { key: r.key, html: r.html, lang: r.lang, year, type: e.type, keywords, abstract, s };
+  });
+  if (o.sort === "year") items.sort((a, b) => (b.year || 0) - (a.year || 0));   // stable: APA order within a year
+  return { items, total: entries.size };
+}
+
+export const BIB_TERMS = {
+  de: { search: "Suchen: Autor/in, Titel, Jahr, Schlagwort …", label: "Bibliografie durchsuchen", count: (n, t) => n === t ? `${t} Einträge` : `${n} von ${t} Einträgen`,
+        none: "Keine Treffer.", empty: "Zurzeit keine Einträge.", more: (n) => `Weitere ${n} anzeigen`, abstract: "Abstract", reset: "Suche löschen", hits: (n) => `${n} Treffer`, nd: "ohne Jahr" },
+  fr: { search: "Rechercher : auteur·e, titre, année, mot-clé …", label: "Rechercher dans la bibliographie", count: (n, t) => n === t ? `${t} références` : `${n} sur ${t} références`,
+        none: "Aucun résultat.", empty: "Aucune référence pour le moment.", more: (n) => `Afficher ${n} de plus`, abstract: "Résumé", reset: "Effacer la recherche", hits: (n) => `${n} résultat(s)`, nd: "sans date" },
+  en: { search: "Search: author, title, year, keyword …", label: "Search the bibliography", count: (n, t) => n === t ? `${t} entries` : `${n} of ${t} entries`,
+        none: "No results.", empty: "No entries at the moment.", more: (n) => `Show ${n} more`, abstract: "Abstract", reset: "Clear search", hits: (n) => `${n} result(s)`, nd: "no date" },
+  it: { search: "Cerca: autore, titolo, anno, parola chiave …", label: "Cerca nella bibliografia", count: (n, t) => n === t ? `${t} voci` : `${n} di ${t} voci`,
+        none: "Nessun risultato.", empty: "Nessuna voce al momento.", more: (n) => `Mostra altri ${n}`, abstract: "Abstract", reset: "Cancella ricerca", hits: (n) => `${n} risultati`, nd: "senza data" },
+};
+
+// controls + list as HTML; the page's storymap.js makes the search work
+export function renderBibliography(bibText, o = {}) {
+  const L = BIB_TERMS[o.lang] || BIB_TERMS.en;
+  const { items } = bibEntries(bibText, o);
+  const id = String(o.id || "bib").replace(/[^\w-]/g, "");
+  const size = Math.max(5, +o.pageSize || 25);
+  const rows = [];
+  let lastYear = null;
+  items.forEach((it, i) => {
+    if (o.groupByYear && o.sort === "year" && it.year !== lastYear) {
+      lastYear = it.year;
+      rows.push(`<li class="sm-bib-year" data-y="${it.year || 0}" aria-hidden="true">${it.year || L.nd}</li>`);
+    }
+    const kw = o.showKeywords !== false && it.keywords.length
+      ? `<p class="sm-bib-kw">${it.keywords.map((k) => `<button type="button" class="sm-bib-tag" data-q="${esc(k)}">${esc(k)}</button>`).join("")}</p>` : "";
+    const ab = o.showAbstract && it.abstract
+      ? `<details class="sm-bib-abstract"><summary>${L.abstract}</summary><p lang="${it.lang}">${esc(it.abstract)}</p></details>` : "";
+    rows.push(`<li class="sm-bib-item" id="${id}-${esc(it.key)}" data-s="${esc(it.s)}" data-y="${it.year || 0}"${i >= size ? " hidden" : ""}>` +
+      `<p class="sm-ref" lang="${it.lang}">${it.html}</p>${ab}${kw}</li>`);
+  });
+  const t = items.length, search = o.mode === "search";
+  if (search) {   // search bar only: nothing is listed until the reader types
+    for (let i = 0; i < rows.length; i++) rows[i] = rows[i].replace(/^<li class="sm-bib-item"([^>]*?)( hidden)?>/, '<li class="sm-bib-item"$1 hidden>');
+  }
+  return `<div class="sm-bib${search ? " sm-bib-searchonly" : ""}" id="${id}" data-page-size="${size}"${search ? ` data-mode="search" data-min="${Math.max(1, +o.minChars || 2)}"` : ""}>
+  <div class="sm-bib-controls"><label class="sm-bib-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input type="search" placeholder="${esc(L.search)}" aria-label="${esc(L.label)}" aria-controls="${id}-list" autocomplete="off" spellcheck="false"></label>
+    <button type="button" class="sm-bib-reset" hidden aria-label="${esc(L.reset)}">&times;</button></div>
+  <p class="sm-bib-count" aria-live="polite" data-tpl-all="${esc(L.count(t, t))}" data-tpl-some="${esc(search ? L.hits("{n}") : L.count(0, t).replace(/^0/, "{n}"))}">${search ? "" : esc(L.count(t, t))}</p>
+  <ol class="sm-bib-list" id="${id}-list">${rows.join("\n")}</ol>
+  <p class="sm-bib-none"${t || search ? " hidden" : ""} data-empty="${t ? "" : "1"}">${esc(t ? L.none : L.empty)}</p>
+  <button type="button" class="sm-bib-more" data-tpl="${esc(L.more(size))}"${t > size && !search ? "" : " hidden"}>${esc(L.more(size))}</button>
+</div>`;
 }

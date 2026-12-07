@@ -92,6 +92,36 @@ run_citations <- function(bib, orig, jobs, today) {
   jsonlite::read_json(outf, simplifyVector = FALSE)
 }
 
+# ---- searchable bibliographies (blocks "bibliography") ------------------------
+# Rendered by tools/bib-render.mjs with the studio's own code; Zotero libraries are
+# fetched there (daily with every build), with data/snapshot/bib-<id>.bib as fallback.
+run_bibliographies <- function(story, bib, orig, today) {
+  items <- list()
+  langs <- lapply(story$settings$languages, function(l) l$code)
+  for (ch in story$chapters) for (b in ch$blocks) {
+    if (!b$type %in% c("bibliography", "bibsearch")) next
+    if (identical(b$type, "bibsearch")) {     # search bar only, "shared" entries of quellen.bib
+      b$source <- "library"; b$mode <- "search"; b$filter <- list(sharedOnly = TRUE)
+    }
+    src <- b$source %||% "zotero"
+    text <- if (src == "library") bib else if (src == "file" && nzchar(b$file %||% "") && file.exists(b$file))
+      paste(readLines(b$file, encoding = "UTF-8", warn = FALSE), collapse = "\n") else ""
+    if (src == "file" && !nzchar(text)) warning("Bibliografie ", b$id, ": Datei ", b$file %||% "(keine)", " nicht gefunden.")
+    opts <- b[setdiff(names(b), c("title", "intro", "type", "id", "file"))]
+    items[[length(items) + 1]] <- list(id = b$id, source = src, url = b$url %||% "", secret = b$secret %||% "",
+                                       bib = text, langs = langs, opts = opts)
+  }
+  if (!length(items)) return(list())
+  inf <- tempfile(fileext = ".json"); outf <- tempfile(fileext = ".json")
+  jsonlite::write_json(list(defaultLang = orig, today = format(today), snapshotDir = "data/snapshot", items = items),
+                       inf, auto_unbox = TRUE, null = "null")
+  status <- system2("node", c("tools/bib-render.mjs", shQuote(inf), shQuote(outf)))
+  if (status != 0) stop("Bibliografie konnte nicht erstellt werden (node tools/bib-render.mjs).")
+  res <- jsonlite::read_json(outf, simplifyVector = FALSE)
+  for (w in res$warnings) warning(w)
+  res$html
+}
+
 # ---- paths --------------------------------------------------------------------
 rel <- function(p) if (is.null(p) || !nzchar(p) || grepl("^(https?:|data:)", p)) p else paste0("../", p)
 esc <- function(x) htmlEscape(x %||% "")
@@ -170,6 +200,11 @@ block_tag <- function(b, ch, story, lang, orig, ctx) {
       width = WIDTH[[b$width %||% "wide"]], height = b$height %||% "70vh",
       terrain = if (isTRUE(b$terrain)) "swisstopo", exaggeration = b$exaggeration %||% 1.3)
     },
+    bibsearch = ,
+    bibliography = tags$section(class = "sm-block sm-standard sm-bib-block",
+      if (nzchar(tx(b$title, lang, o))) tags$h3(ptext(b$title, lang, o)),
+      if (nzchar(tx(b$intro, lang, o))) tags$p(class = "sm-bib-intro", ptext(b$intro, lang, o)),
+      HTML(.sb$bibs[[paste0(b$id, "|", lang)]] %||% "")),
     tour = {
       keys <- unique(unlist(lapply(b$layers, function(l) l$sources)))
       tagList(tour_tag(b, lang, o),
@@ -479,6 +514,7 @@ studio_build <- function(story_file = "content/story.json", bib_file = "content/
   orig <- s$originalLanguage %||% s$languages[[1]]$code
   dir.create(file.path(site, "charts"), recursive = TRUE, showWarnings = FALSE)
   build_custom_charts(story, site)
+  .sb$bibs <- run_bibliographies(story, bib, orig, today)
 
   # pass 1: collect citations of every page in reading order
   jobs <- list()

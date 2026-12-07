@@ -487,3 +487,34 @@ q { quotes: "«" "»" "‹" "›"; }
 .sm-cite-missing { color: #A1281C; font-weight: 600; }
 .sm-table .sm-caption { text-align: left; }
 .sm-tour-source { text-align: right; margin-top: .5rem !important; }
+
+/* ---- searchable bibliography ------------------------------------------- */
+.sm-bib { margin: 8px 0 32px; }
+.sm-bib-controls { position: sticky; top: calc(var(--sm-nav-h, 48px) + 4px); z-index: 3; display: flex; align-items: center;
+  gap: 6px; background: #fff; padding: 8px 0; }
+.sm-bib-search { flex: 1; display: flex; align-items: center; gap: 8px; border: 1px solid #9aa3ad; border-radius: 4px;
+  padding: 0 12px; background: #fff; color: #4a4a4a; }
+.sm-bib-search:focus-within { border-color: #1a1a1a; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
+.sm-bib-search input { flex: 1; border: 0; outline: 0; font: 16px/1.4 "Nunito Sans", sans-serif; padding: 11px 0; background: transparent; min-width: 0; }
+.sm-bib-search input::-webkit-search-cancel-button { display: none; }
+.sm-bib-reset { border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: #4a4a4a; padding: 4px 8px; }
+.sm-bib-count { font: 14px "Nunito Sans", sans-serif; color: #5c5c5c; margin: 4px 0 12px; }
+.sm-bib-list { list-style: none; padding: 0; margin: 0; }
+.sm-bib-item { padding: 10px 0; border-bottom: 1px solid #e6e8eb; }
+.sm-bib-item .sm-ref { margin: 0; padding-left: 2em; text-indent: -2em; }
+.sm-bib-year { font: 700 15px "Nunito Sans", sans-serif; padding: 20px 0 4px; border-bottom: 2px solid #1a1a1a; }
+.sm-bib-kw { margin: 6px 0 0 2em; display: flex; flex-wrap: wrap; gap: 4px; }
+.sm-bib-tag { font: 13px "Nunito Sans", sans-serif; border: 1px solid #c9ced4; background: #f6f7f8; border-radius: 12px; padding: 1px 9px; cursor: pointer; color: #333; }
+.sm-bib-tag:hover { background: #e9ecef; }
+.sm-bib-abstract { margin: 6px 0 0 2em; font-size: .9375rem; }
+.sm-bib-abstract summary { cursor: pointer; font: 600 14px "Nunito Sans", sans-serif; color: #333; }
+.sm-bib-abstract p { margin: 6px 0 0; }
+.sm-bib mark { background: #fff1a8; color: inherit; padding: 0 1px; }
+.sm-bib-none { font-style: italic; color: #5c5c5c; }
+.sm-bib-more { margin-top: 16px; font: 600 15px "Nunito Sans", sans-serif; border: 1px solid #1a1a1a; background: #fff; border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+.sm-bib-more:hover { background: #f2f2f2; }
+.sm-bib-intro { margin-bottom: 8px; }
+.sm-bib-searchonly { margin-bottom: 24px; }
+.sm-bib-searchonly .sm-bib-controls { position: static; }
+.sm-bib-searchonly .sm-bib-count:empty { display: none; }
+.sm-bib-searchonly.is-open .sm-bib-list { border-top: 1px solid #e6e8eb; }
