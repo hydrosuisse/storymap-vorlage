@@ -52,22 +52,42 @@
         "de": "Einleitung"
       },
       "title": {
-        "de": "Einleitung"
+        "de": "Recherche zur Wasserkraft in der Schweiz?"
       },
       "blocks": [
         {
           "id": "text01",
           "type": "text",
           "html": {
-            "de": "<p>Test-Text blblblblblbalabblablablab</p>"
+            "de": "<p>hydrosuisse führt ein umfassendes Archiv aus seiner 115-jährigen Geschichte. Darin finden sich viel Bildmaterial, aber auch originäre Texte, Bildbände, Projektskizzen, -berichte und Bücher zu Wassern und Wasserwerken.&nbsp;</p><p>Suchen Sie etwas? Die untenstehende Suchmaske beginnt zu suchen, sobald Sie tippen.&nbsp;</p>"
           }
         },
         {
-          "id": "texi3akih",
-          "type": "text",
-          "html": {
-            "de": "<p></p>"
-          }
+          "id": "bib0mxntv",
+          "type": "bibliography",
+          "title": {
+            "de": "Bibliografie"
+          },
+          "intro": {
+            "de": ""
+          },
+          "source": "file",
+          "file": "",
+          "url": "",
+          "secret": "",
+          "filter": {
+            "keywords": "",
+            "excludeKeywords": "",
+            "types": "",
+            "yearFrom": null,
+            "yearTo": null
+          },
+          "sort": "author",
+          "groupByYear": true,
+          "showAbstract": true,
+          "showKeywords": true,
+          "searchAbstract": true,
+          "pageSize": 25
         }
       ]
     }
