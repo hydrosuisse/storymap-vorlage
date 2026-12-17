@@ -93,8 +93,9 @@ run_citations <- function(bib, orig, jobs, today) {
 }
 
 # ---- searchable bibliographies (blocks "bibliography") ------------------------
-# Rendered by tools/bib-render.mjs with the studio's own code; Zotero libraries are
-# fetched there (daily with every build), with data/snapshot/bib-<id>.bib as fallback.
+# Rendered by tools/bib-render.mjs with the studio's own code; Zotero libraries and
+# .bib links are downloaded there on every build, with data/snapshot/bib-<id>.bib as
+# fallback. .github/workflows/bib-check.yml starts a build when a source has changed.
 run_bibliographies <- function(story, bib, orig, today) {
   items <- list()
   langs <- lapply(story$settings$languages, function(l) l$code)
@@ -108,7 +109,7 @@ run_bibliographies <- function(story, bib, orig, today) {
       paste(readLines(b$file, encoding = "UTF-8", warn = FALSE), collapse = "\n") else ""
     if (src == "file" && !nzchar(text)) warning("Bibliografie ", b$id, ": Datei ", b$file %||% "(keine)", " nicht gefunden.")
     opts <- b[setdiff(names(b), c("title", "intro", "type", "id", "file"))]
-    items[[length(items) + 1]] <- list(id = b$id, source = src, url = b$url %||% "", secret = b$secret %||% "",
+    items[[length(items) + 1]] <- list(id = b$id, source = src, url = b$url %||% "", link = b$link %||% "", secret = b$secret %||% "",
                                        bib = text, langs = langs, opts = opts)
   }
   if (!length(items)) return(list())

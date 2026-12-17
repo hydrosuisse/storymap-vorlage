@@ -539,6 +539,44 @@ export function stripShared(note) {
   return String(note || "").replace(/(^|[\s,;])shared(?=$|[\s,;.])/gi, "$1").replace(/^[\s,;.]+|[\s,;]+$/g, "").replace(/\s{2,}/g, " ");
 }
 
+// ---- .bib file behind a direct download link (Dropbox, Google Drive, OneDrive/SharePoint,
+// Nextcloud, GitHub, a web server …). Share links are turned into download links.
+export function directBibUrl(input) {
+  const s = String(input || "").trim();
+  if (!s) return { error: "Noch kein Link." };
+  let u;
+  try { u = new URL(s); } catch (_) { return { error: "Kein gültiger Link." }; }
+  if (!/^https?:$/.test(u.protocol)) return { error: "Der Link muss mit https:// oder http:// beginnen." };
+  const host = u.hostname.replace(/^www\./, "");
+  if (/(^|\.)dropbox\.com$/.test(host)) { u.searchParams.delete("dl"); u.searchParams.set("dl", "1"); }
+  else if (host === "drive.google.com") {
+    const id = (/\/file\/d\/([^/]+)/.exec(u.pathname) || [])[1] || u.searchParams.get("id");
+    if (id) u = new URL(`https://drive.google.com/uc?export=download&id=${id}`);
+  } else if (host === "github.com" && /\/blob\//.test(u.pathname)) {
+    u = new URL("https://raw.githubusercontent.com" + u.pathname.replace("/blob/", "/"));
+  } else if (/(^|\.)sharepoint\.com$|(^|\.)1drv\.ms$|onedrive\.live\.com$/.test(host)) {
+    if (!u.searchParams.has("download")) u.searchParams.set("download", "1");
+  } else if (/\/s\/[A-Za-z0-9]+\/?$/.test(u.pathname) && !/\/download$/.test(u.pathname)) {
+    u.pathname = u.pathname.replace(/\/?$/, "/download");          // Nextcloud / ownCloud share
+  }
+  return { url: u.toString() };
+}
+
+export async function fetchBibLink(input, { fetchFn = fetch } = {}) {
+  const d = directBibUrl(input);
+  if (d.error) throw new Error(d.error);
+  const r = await fetchFn(d.url, { redirect: "follow", cache: "no-store" });
+  if (!r.ok) throw new Error(r.status === 404 ? "Datei nicht gefunden (404)" : r.status === 403 ? "Kein Zugriff (403) – ist der Link öffentlich?" : `Fehler ${r.status}`);
+  const bib = await r.text();
+  if (!parseBib(bib).size) throw new Error(/<html|<!doctype/i.test(bib.slice(0, 500))
+    ? "Der Link liefert eine Webseite statt einer .bib-Datei – bitte einen direkten Download-Link verwenden."
+    : "Keine BibTeX-Einträge in der Datei.");
+  return { bib };
+}
+
+// text that only changes when the entries change (line endings and trailing spaces ignored)
+export const bibFingerprint = (bib) => String(bib || "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
+
 export const normSearch = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/ß/g, "ss").replace(/<[^>]+>/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
 
