@@ -4,12 +4,28 @@
 // For every data/bib-requests/<id>.json: download the Zotero library or .bib link, write
 // data/snapshot/bib-<id>.bib (the studio then reads it) and remove the request.
 // On failure: data/bib-requests/<id>.error.txt (first line: time of the request, then the reason).
+// Started by hand («Run workflow»): every Zotero library and .bib link of content/story.json.
 import fs from "fs";
-import { snapshotFile, downloadBib } from "./bib-remote.mjs";
+import { snapshotFile, downloadBib, isRemote } from "./bib-remote.mjs";
 
 const dir = "data/bib-requests", snap = "data/snapshot";
-if (!fs.existsSync(dir)) process.exit(0);
 fs.mkdirSync(snap, { recursive: true });
+if (process.env.FETCH_ALL === "true") {
+  const story = JSON.parse(fs.readFileSync("content/story.json", "utf8"));
+  let n = 0;
+  for (const ch of story.chapters || []) for (const b of ch.blocks || []) {
+    const source = b.source || "zotero";
+    if (b.type !== "bibliography" || !isRemote(source) || !(source === "link" ? b.link : b.url)) continue;
+    n++;
+    try {
+      const bib = await downloadBib({ ...b, source });
+      fs.writeFileSync(snapshotFile(snap, b.id), bib);
+      console.log(`${b.id}: geladen (${bib.length} Zeichen)`);
+    } catch (e) { console.log(`${b.id}: fehlgeschlagen – ${e.message}`); process.exitCode = 1; }
+  }
+  if (!n) console.log("Keine Bibliografie mit Link oder Zotero in content/story.json (gespeicherter Stand).");
+}
+if (!fs.existsSync(dir)) process.exit();
 for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
   const req = JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8"));
   const id = String(req.id || f.replace(/\.json$/, "")).replace(/[^\w-]/g, "");

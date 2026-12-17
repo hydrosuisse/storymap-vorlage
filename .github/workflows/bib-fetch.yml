@@ -3,10 +3,12 @@ name: Fetch bibliography
 # Started by the studio («Über GitHub laden» in the block «Bibliografie») when the browser
 # may not load a .bib link itself (OneDrive/SharePoint …): the studio commits
 # data/bib-requests/<id>.json, this workflow downloads the file to data/snapshot/bib-<id>.bib.
+# «Run workflow» (Actions tab): downloads every bibliography link of the saved story.
 on:
   push:
     paths:
       - "data/bib-requests/*.json"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -25,10 +27,13 @@ jobs:
         with:
           node-version: 20
       - run: node tools/bib-fetch-request.mjs
+        env:
+          FETCH_ALL: ${{ github.event_name == 'workflow_dispatch' }}
       - name: Save
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/snapshot data/bib-requests
+          git add -A data
           git diff --cached --quiet || git commit -m "Bibliografie über GitHub geladen"
+          git diff --quiet HEAD@{upstream} HEAD 2>/dev/null && exit 0
           git pull --rebase -q && git push
