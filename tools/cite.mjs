@@ -554,8 +554,12 @@ export function directBibUrl(input) {
     if (id) u = new URL(`https://drive.google.com/uc?export=download&id=${id}`);
   } else if (host === "github.com" && /\/blob\//.test(u.pathname)) {
     u = new URL("https://raw.githubusercontent.com" + u.pathname.replace("/blob/", "/"));
-  } else if (/(^|\.)sharepoint\.com$|(^|\.)1drv\.ms$|onedrive\.live\.com$/.test(host)) {
-    if (!u.searchParams.has("download")) u.searchParams.set("download", "1");
+  } else if (host === "1drv.ms" || host === "onedrive.live.com") {
+    // personal OneDrive: the public "shares" API hands out the file itself
+    const b64 = btoa(unescape(encodeURIComponent(s))).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
+    u = new URL(`https://api.onedrive.com/v1.0/shares/u!${b64}/root/content`);
+  } else if (/(^|\.)sharepoint\.com$/.test(host)) {
+    if (!/download\.aspx/i.test(u.pathname) && !u.searchParams.has("download")) u.searchParams.set("download", "1");
   } else if (/\/s\/[A-Za-z0-9]+\/?$/.test(u.pathname) && !/\/download$/.test(u.pathname)) {
     u.pathname = u.pathname.replace(/\/?$/, "/download");          // Nextcloud / ownCloud share
   }
@@ -565,13 +569,30 @@ export function directBibUrl(input) {
 export async function fetchBibLink(input, { fetchFn = fetch } = {}) {
   const d = directBibUrl(input);
   if (d.error) throw new Error(d.error);
-  const r = await fetchFn(d.url, { redirect: "follow", cache: "no-store" });
+  const r = typeof window === "undefined" ? await followWithCookies(d.url, fetchFn)
+    : await fetchFn(d.url, { redirect: "follow", cache: "no-store" });
   if (!r.ok) throw new Error(r.status === 404 ? "Datei nicht gefunden (404)" : r.status === 403 ? "Kein Zugriff (403) – ist der Link öffentlich?" : `Fehler ${r.status}`);
   const bib = await r.text();
   if (!parseBib(bib).size) throw new Error(/<html|<!doctype/i.test(bib.slice(0, 500))
     ? "Der Link liefert eine Webseite statt einer .bib-Datei – bitte einen direkten Download-Link verwenden."
     : "Keine BibTeX-Einträge in der Datei.");
   return { bib };
+}
+
+// build (node): follow redirects by hand and keep cookies – SharePoint/OneDrive for Business
+// share links set a cookie on the first redirect that the download then needs
+async function followWithCookies(url, fetchFn) {
+  const jar = new Map();
+  for (let i = 0; i < 12; i++) {
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const r = await fetchFn(url, { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (Storymap build)", ...(cookie ? { Cookie: cookie } : {}) } });
+    const set = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [];
+    for (const c of set) { const kv = c.split(";")[0], j = kv.indexOf("="); if (j > 0) jar.set(kv.slice(0, j).trim(), kv.slice(j + 1).trim()); }
+    const loc = r.headers.get("location");
+    if (r.status >= 300 && r.status < 400 && loc) { url = new URL(loc, url).toString(); continue; }
+    return r;
+  }
+  throw new Error("zu viele Weiterleitungen");
 }
 
 // text that only changes when the entries change (line endings and trailing spaces ignored)

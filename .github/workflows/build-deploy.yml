@@ -6,6 +6,8 @@ name: Build and deploy story
 on:
   push:
     branches: [main, entwurf]
+    paths-ignore:
+      - "data/bib-requests/**"   # the studio asks for a download (bib-fetch.yml), no build needed
   schedule:
     - cron: "17 6 * * *"     # daily, ~07:17/08:17 Swiss time (after the BFE update)
   workflow_dispatch:

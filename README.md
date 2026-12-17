@@ -53,7 +53,8 @@ build.R                 builds everything into _site/
   in GitHub under Settings → Pages → Custom domain.
 - **Bibliography sources online (block «Bibliografie»):** the workflow `bib-check.yml` downloads every Zotero
   library and .bib link once an hour and compares it with the copy of the last build (`data/snapshot/bib-<id>.bib`).
-  If it changed, it starts «Build and deploy story». Change the interval in its `cron:` line. Stories without such
+  If it changed, it starts «Build and deploy story». Change the interval in its `cron:` line. When the studio
+  cannot load a link itself (OneDrive/SharePoint), «Über GitHub laden» lets `bib-fetch.yml` download it. Stories without such
   a block are not affected. A private Zotero library needs a read-only key from zotero.org/settings/keys as the
   secret `ZOTERO_API_KEY`.
 - **API keys for own data sources:** as a secret in the repository, add it under `env:` in the workflow,

@@ -1,0 +1,34 @@
+name: Fetch bibliography
+
+# Started by the studio («Über GitHub laden» in the block «Bibliografie») when the browser
+# may not load a .bib link itself (OneDrive/SharePoint …): the studio commits
+# data/bib-requests/<id>.json, this workflow downloads the file to data/snapshot/bib-<id>.bib.
+on:
+  push:
+    paths:
+      - "data/bib-requests/*.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bib-fetch-${{ github.ref_name }}
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    env:
+      ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}   # only for private Zotero libraries
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node tools/bib-fetch-request.mjs
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/snapshot data/bib-requests
+          git diff --cached --quiet || git commit -m "Bibliografie über GitHub geladen"
+          git pull --rebase -q && git push
