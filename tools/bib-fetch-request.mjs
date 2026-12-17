@@ -2,8 +2,9 @@
 // that the browser may not load itself (OneDrive/SharePoint and other servers without CORS).
 //   node tools/bib-fetch-request.mjs      (run by .github/workflows/bib-fetch.yml)
 // For every data/bib-requests/<id>.json: download the Zotero library or .bib link, write
-// data/snapshot/bib-<id>.bib (the studio then reads it) and remove the request.
-// On failure: data/bib-requests/<id>.error.txt (first line: time of the request, then the reason).
+// data/snapshot/bib-<id>.bib and remove the request. The answer for the studio (always
+// written, also when the file did not change): data/bib-requests/<id>.done.txt or
+// <id>.error.txt – first line: time of the request, then details.
 // Started by hand («Run workflow»): every Zotero library and .bib link of content/story.json.
 import fs from "fs";
 import { snapshotFile, downloadBib, isRemote } from "./bib-remote.mjs";
@@ -33,8 +34,10 @@ for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) {
     const bib = await downloadBib({ source: req.source === "zotero" ? "zotero" : "link", link: req.link, url: req.url, secret: req.secret });
     fs.writeFileSync(snapshotFile(snap, id), bib);
     fs.rmSync(`${dir}/${id}.error.txt`, { force: true });
+    fs.writeFileSync(`${dir}/${id}.done.txt`, `${req.at || ""}\n${bib.length} Zeichen\n`);
     console.log(`${id}: geladen (${bib.length} Zeichen)`);
   } catch (e) {
+    fs.rmSync(`${dir}/${id}.done.txt`, { force: true });
     fs.writeFileSync(`${dir}/${id}.error.txt`, `${req.at || ""}\n${e.message}\n`);
     console.log(`${id}: fehlgeschlagen – ${e.message}`);
   }
