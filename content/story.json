@@ -71,7 +71,7 @@
           "intro": {
             "de": ""
           },
-          "source": "file",
+          "source": "zotero",
           "file": "",
           "url": "",
           "secret": "",
@@ -87,7 +87,8 @@
           "showAbstract": true,
           "showKeywords": true,
           "searchAbstract": true,
-          "pageSize": 25
+          "pageSize": 25,
+          "link": "https://swverband.sharepoint.com/:u:/s/ext_Geteilt/IQCkWoUI3TRVTrjWdcSBrUDVAThegv5rV4i8GE6MaoAIM7g?download=1"
         }
       ]
     }
