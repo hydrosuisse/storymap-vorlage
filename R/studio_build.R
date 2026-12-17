@@ -95,7 +95,7 @@ run_citations <- function(bib, orig, jobs, today) {
 # ---- searchable bibliographies (blocks "bibliography") ------------------------
 # Rendered by tools/bib-render.mjs with the studio's own code; Zotero libraries and
 # .bib links are downloaded there on every build, with data/snapshot/bib-<id>.bib as
-# fallback. .github/workflows/bib-check.yml starts a build when a source has changed.
+# fallback. The daily scheduled build picks up changes of the source files.
 run_bibliographies <- function(story, bib, orig, today) {
   items <- list()
   langs <- lapply(story$settings$languages, function(l) l$code)

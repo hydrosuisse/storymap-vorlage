@@ -2,7 +2,7 @@
 //   zotero  Zotero web API (BibLaTeX, 100 entries per request); private library:
 //           API key in the GitHub secret named in the block (default ZOTERO_API_KEY)
 //   link    a .bib file behind a direct download link
-// Used by bib-render.mjs (every build) and bib-check.mjs (hourly check for changes).
+// Used by bib-render.mjs (every build, including the daily one) and bib-fetch-request.mjs.
 import { fetchZoteroBib, fetchBibLink, parseBib } from "./cite.mjs";
 
 export const isRemote = (src) => src === "zotero" || src === "link";

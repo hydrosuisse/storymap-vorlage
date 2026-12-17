@@ -4,8 +4,8 @@
 //        items: [{ id, source: "zotero"|"link"|"file"|"library", url, link, secret, bib, langs: ["de","fr"], opts }] }
 // out: { html: { "<id>|<lang>": "<div class=sm-bib>…" }, warnings: [...] }
 // Zotero libraries and .bib links are downloaded fresh on every build (tools/bib-remote.mjs);
-// the last good copy is kept in data/snapshot/bib-<id>.bib as a fallback. The hourly
-// workflow bib-check.yml compares the source with that copy and starts a build on changes.
+// the last good copy is kept in data/snapshot/bib-<id>.bib as a fallback (committed only
+// when it changed). The daily scheduled build thus picks up every change once a day.
 import fs from "fs";
 import path from "path";
 import { renderBibliography } from "./cite.mjs";
